@@ -9,8 +9,9 @@
 
 set -u
 
-# The class GitHub organization all submissions are created in.
-ORG="CSC124-OL1B-FA26"
+# The class GitHub organization is looked up by today's date from
+# sessions.json in this repo (see step 2.5). Edit that file each term.
+TOOLS_REPO="TGoetzUTF/csc124-tools"
 
 say()  { printf '\n\033[1;36m%s\033[0m\n' "$*"; }
 ok()   { printf '\033[1;32m  ✓ %s\033[0m\n' "$*"; }
@@ -42,6 +43,17 @@ fi
 gh auth setup-git >/dev/null 2>&1
 me=$(gh api user -q .login)
 ok "Signed in to GitHub as: $me"
+
+# ── 2.5 Which class session is running today? ────────────────────────
+# sessions.json lists each class org with a start and end date (YYYY-MM-DD).
+# gh's built-in jq reads it, so students don't need jq or python installed.
+today=$(date '+%Y-%m-%d')
+ORG=$(gh api "repos/$TOOLS_REPO/contents/sessions.json" \
+        -H "Accept: application/vnd.github.raw+json" \
+        --jq "[.sessions[] | select(.start <= \"$today\" and \"$today\" <= .end) | .org] | first // empty" 2>/dev/null) \
+  || ORG=""   # on an HTTP error gh prints the error body to stdout, so discard it
+[ -n "$ORG" ] || fail "No class session is open for today ($today). Ask your instructor for help and include this screen."
+ok "Class: $ORG"
 
 # ── 3. Which assignment is this? ─────────────────────────────────────
 # The workspace template writes its name to ~/.csc124-assignment on startup,
