@@ -17,3 +17,17 @@ If `submit` says "command not found" (older workspace), restart your workspace f
 ```bash
 bash <(curl -fsSL https://raw.githubusercontent.com/TGoetzUTF/csc124-tools/main/submit.sh)
 ```
+
+## Class sessions (for instructors)
+
+`submit.sh` picks which GitHub organization to create repositories in from [`sessions.json`](sessions.json). Each entry is one class session, with its org and the dates (`YYYY-MM-DD`, both days included) it is open:
+
+```json
+{
+  "sessions": [
+    { "org": "CSC124-OL1B-FA26", "start": "2026-10-19", "end": "2026-12-18" }
+  ]
+}
+```
+
+The submitter uses the session whose dates include today. For a new term, add an entry and push it to `main`; `submit.sh` does not need to change. If no session covers today, students see a message telling them to contact their instructor.
