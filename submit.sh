@@ -12,12 +12,49 @@ set -u
 # The class GitHub organization is looked up by today's date from
 # sessions.json in this repo (see step 2.5). Edit that file each term.
 TOOLS_REPO="TGoetzUTF/csc124-tools"
+INSTRUCTOR_GH="TGoetzUTF"
 
 say()  { printf '\n\033[1;36m%s\033[0m\n' "$*"; }
 ok()   { printf '\033[1;32m  ✓ %s\033[0m\n' "$*"; }
+warn() { printf '\033[1;33m  ! %s\033[0m\n' "$*"; }
 fail() { printf '\n\033[1;31m  ✗ %s\033[0m\n' "$*"; exit 1; }
 
+# Fetch a file from this tools repo (uses the student's GitHub sign-in, no curl needed).
+tools_file() {
+  gh api "repos/$TOOLS_REPO/contents/$1" -H "Accept: application/vnd.github.raw+json" 2>/dev/null
+}
+
+# Pause the background autosave while we work on the repo, so the two never
+# touch git at the same time. Removed automatically when this script exits.
+PAUSE_FILE="$HOME/.csc124-autosave.pause"
+touch "$PAUSE_FILE"
+trap 'rm -f "$PAUSE_FILE"' EXIT
+
 say "CSC 124 Assignment Submitter"
+
+# ── 0. Make sure we're in a folder with C# code ──────────────────────
+has_code() {
+  [ -n "$(find . -maxdepth 2 \( -name '*.cs' -o -name '*.csproj' \) \
+            -not -path '*/.*' -not -path '*/bin/*' -not -path '*/obj/*' 2>/dev/null | head -1)" ]
+}
+if ! has_code; then
+  mapfile -t found < <(find "$HOME" -maxdepth 3 -name '*.cs' \
+      -not -path '*/.*' -not -path '*/bin/*' -not -path '*/obj/*' -printf '%h\n' 2>/dev/null | sort -u)
+  if [ "${#found[@]}" -eq 1 ]; then
+    echo "  There are no C# files in $(pwd)."
+    read -rp "  Submit the code in ${found[0]} instead? (Y/n) " ans
+    case "$ans" in
+      [nN]*) fail "Not submitted. Use cd to go to your assignment folder, then run submit again." ;;
+      *) cd "${found[0]}" || fail "Could not open ${found[0]}." ;;
+    esac
+  elif [ "${#found[@]}" -gt 1 ]; then
+    echo "  There are no C# files in $(pwd). I found C# files in these folders:"
+    printf '    %s\n' "${found[@]}"
+    fail "Use cd to go to the folder for this assignment (for example: cd ${found[0]}), then run submit again."
+  else
+    fail "No C# files found. Make sure your .cs file is saved, then run submit again from its folder."
+  fi
+fi
 echo "  Folder being submitted: $(pwd)"
 
 # ── 1. Make sure git knows who you are ───────────────────────────────
@@ -27,7 +64,7 @@ if [ -z "$(git config --global user.name || true)" ]; then
   git config --global user.name "$gitname"
 fi
 if [ -z "$(git config --global user.email || true)" ]; then
-  read -rp "  Your TFC email address: " gitemail
+  read -rp "  Your school email address: " gitemail
   [ -n "$gitemail" ] || fail "An email is required."
   git config --global user.email "$gitemail"
 fi
@@ -55,6 +92,46 @@ ORG=$(gh api "repos/$TOOLS_REPO/contents/sessions.json" \
 [ -n "$ORG" ] || fail "No class session is open for today ($today). Ask your instructor for help and include this screen."
 ok "Class: $ORG"
 
+# ── 2.6 Are you in the class organization? ───────────────────────────
+# Students often never see the invitation email (wrong inbox, spam, or it
+# expired after 7 days). The invitation can be accepted without the email,
+# so handle it here instead of failing later.
+membership() {
+  local s
+  s=$(gh api "user/memberships/orgs/$ORG" --jq .state 2>/dev/null) || s="none"
+  [ -n "$s" ] || s="none"
+  printf '%s' "$s"
+}
+state=$(membership)
+if [ "$state" = "pending" ]; then
+  # Try to accept automatically. If GitHub doesn't allow that with this
+  # sign-in, fall back to the direct link below.
+  gh api --method PATCH "user/memberships/orgs/$ORG" -f state=active >/dev/null 2>&1 && sleep 2
+  state=$(membership)
+fi
+tries=0
+while [ "$state" = "pending" ] && [ "$tries" -lt 3 ]; do
+  say "You've been invited to the class on GitHub. You just need to accept."
+  echo "  You don't need the invitation email. Open this link, sign in if asked,"
+  echo "  and click the green Join button:"
+  printf '\n    \033[1;33mhttps://github.com/orgs/%s/invitation\033[0m\n\n' "$ORG"
+  read -rp "  Press Enter after you've clicked Join... " _
+  state=$(membership)
+  tries=$((tries + 1))
+done
+
+if [ "$state" = "active" ]; then
+  ok "You're a member of $ORG."
+  OWNER="$ORG"
+else
+  warn "You're not in the class organization on GitHub yet."
+  echo "    That's OK. Your work will be saved to your own GitHub account for now,"
+  echo "    and your instructor will get access to it. Once you've joined the class,"
+  echo "    the next submit moves it into the class automatically, and your link"
+  echo "    keeps working."
+  OWNER="$me"
+fi
+
 # ── 3. Which assignment is this? ─────────────────────────────────────
 # The workspace template writes its name to ~/.csc124-assignment on startup,
 # so we can detect the assignment automatically. Fall back to asking.
@@ -68,10 +145,64 @@ if [ -z "$assignment" ] || [ "$assignment" = "csharp" ]; then
 fi
 [ -n "$assignment" ] || fail "Assignment name is required (letters and numbers only, e.g. week2)."
 ok "Assignment: $assignment"
-# Repo lives in the class org, named so all of one week sorts together: csc124-week2-<you>
+# Same repo name in the org and in a personal account, so a move keeps the name:
+# csc124-week2-<you>
 reponame="csc124-${assignment}-${me}"
 
-# ── 3.5 Add the auto-run GitHub Action ───────────────────────────────
+# ── 3.2 Keep build output and hidden settings folders out of the repo ─
+if [ ! -f .gitignore ]; then
+  cat > .gitignore <<'IGNORE'
+# Build output
+bin/
+obj/
+# Hidden folders and files (editor settings, caches), except the ones we need
+/.*
+!/.gitignore
+!/.github/
+IGNORE
+fi
+
+# ── 3.4 Which file is the program? ───────────────────────────────────
+# Same rules as the GitHub check below: a .csproj project if there is one,
+# otherwise Program.cs, otherwise the file with Main, otherwise the first .cs file.
+cs_files() {
+  find . -maxdepth 2 -name '*.cs' -not -path '*/.*' -not -path '*/bin/*' -not -path '*/obj/*' 2>/dev/null | sort
+}
+proj=$(find . -maxdepth 2 -name '*.csproj' -not -path '*/.*' 2>/dev/null | head -1)
+if [ -n "$proj" ]; then
+  build_target="$proj"
+else
+  build_target=""
+  [ -f Program.cs ] && build_target="./Program.cs"
+  if [ -z "$build_target" ]; then
+    build_target=$(cs_files | xargs -r grep -l -E 'static (async [A-Za-z<>]+|void|int) Main' 2>/dev/null | head -1)
+  fi
+  [ -n "$build_target" ] || build_target=$(cs_files | head -1)
+  if [ "$(cs_files | wc -l)" -gt 1 ]; then
+    warn "Your code is in more than one .cs file. Only $build_target will run."
+    echo "    Put all of your classes in that one file, below Main, so they're included."
+  fi
+fi
+
+# ── 3.5 Does it compile? ─────────────────────────────────────────────
+if command -v dotnet >/dev/null 2>&1; then
+  say "Checking that your code compiles (this can take up to a minute)..."
+  if build_out=$(DOTNET_NOLOGO=1 DOTNET_CLI_TELEMETRY_OPTOUT=1 timeout 180 dotnet build "$build_target" 2>&1); then
+    ok "Your code compiles."
+  else
+    echo
+    printf '%s\n' "$build_out" | grep -E ' error ' | sed 's/^/    /' | head -10
+    echo
+    warn "Your code doesn't compile (errors above)."
+    read -rp "  Submit anyway? (y/N) " ans
+    case "$ans" in
+      [yY]*) warn "Submitting code that doesn't compile." ;;
+      *) fail "Not submitted. Fix the errors above, save, and run submit again." ;;
+    esac
+  fi
+fi
+
+# ── 3.6 Add the auto-run GitHub Action ───────────────────────────────
 # Every push to GitHub will compile and run the student's code and show a
 # green check (ran) or red X (didn't compile / crashed) on the commit.
 # Written fresh every submit so the latest version always ships.
@@ -97,14 +228,24 @@ jobs:
           export DOTNET_CLI_TELEMETRY_OPTOUT=1 DOTNET_NOLOGO=1
           echo "## CSC 124 — Automated Run" >> "$GITHUB_STEP_SUMMARY"
 
-          # Find a .csproj project, otherwise a single .cs file (.NET 10 file-based app)
+          cs_files() {
+            find . -maxdepth 2 -name '*.cs' -not -path '*/.*' -not -path '*/bin/*' -not -path '*/obj/*' | sort
+          }
+          # A .csproj project if there is one, otherwise Program.cs, otherwise
+          # the file with Main, otherwise the first .cs file (.NET 10 file-based app)
           proj=$(find . -name '*.csproj' | head -1)
           if [ -n "$proj" ]; then
             target="--project $(dirname "$proj")"
           else
-            csfile=$(find . -maxdepth 2 -name '*.cs' | head -1)
+            csfile=""
+            [ -f Program.cs ] && csfile="./Program.cs"
+            [ -n "$csfile" ] || csfile=$(cs_files | xargs -r grep -l -E 'static (async [A-Za-z<>]+|void|int) Main' 2>/dev/null | head -1)
+            [ -n "$csfile" ] || csfile=$(cs_files | head -1)
             [ -n "$csfile" ] || { echo "❌ No C# files found in this repository." | tee -a "$GITHUB_STEP_SUMMARY"; exit 1; }
             target="$csfile"
+            if [ "$(cs_files | wc -l)" -gt 1 ]; then
+              echo "⚠️ More than one .cs file and no .csproj: only \`$csfile\` was run." >> "$GITHUB_STEP_SUMMARY"
+            fi
           fi
           echo "Running: \`dotnet run $target\`" >> "$GITHUB_STEP_SUMMARY"
 
@@ -138,44 +279,108 @@ jobs:
           [ "$rc" -eq 0 ] || [ "$rc" -eq 124 ]
 RUNYML
 
-# ── 4. Connect to the class-org repo and sync with its history ───────
+# ── 4. Connect to the GitHub repo and sync with its history ──────────
 if [ ! -d .git ]; then
   git init -q -b main 2>/dev/null || { git init -q; git branch -M main 2>/dev/null || true; }
 fi
-if git remote get-url origin >/dev/null 2>&1; then
-  git remote set-url origin "https://github.com/$ORG/$reponame.git"
-else
-  git remote add origin "https://github.com/$ORG/$reponame.git"
+
+# Joined the class since an earlier submission went to your own account?
+# Move that repo into the class org. GitHub redirects the old link, so the
+# link already in Canvas keeps working.
+if [ "$OWNER" = "$ORG" ] \
+   && ! gh repo view "$ORG/$reponame" >/dev/null 2>&1 \
+   && gh repo view "$me/$reponame" >/dev/null 2>&1; then
+  say "Moving your earlier submission into the class organization..."
+  if gh api --method POST "repos/$me/$reponame/transfer" -f new_owner="$ORG" >/dev/null 2>&1; then
+    for _ in $(seq 1 15); do
+      gh repo view "$ORG/$reponame" >/dev/null 2>&1 && break
+      sleep 2
+    done
+  fi
+  if gh repo view "$ORG/$reponame" >/dev/null 2>&1; then
+    ok "Moved to $ORG/$reponame."
+  else
+    warn "Couldn't move it yet. Submitting to your own account again; your instructor still has access."
+    OWNER="$me"
+  fi
 fi
 
-# If the repo already exists on GitHub, base this submission on its latest
-# history so the push fast-forwards even from a brand-new or rebuilt
+remote_url="https://github.com/$OWNER/$reponame.git"
+if git remote get-url origin >/dev/null 2>&1; then
+  git remote set-url origin "$remote_url"
+else
+  git remote add origin "$remote_url"
+fi
+
+# If the repo already exists on GitHub, make sure this submission builds on
+# its history so the push fast-forwards. If this workspace already contains
+# that history (the normal case), keep every local commit, including
+# autosaves. Only re-base onto GitHub's copy for a brand-new or rebuilt
 # workspace (prevents the "fetch first" / unrelated-history rejection).
 repo_exists=no
-if gh repo view "$ORG/$reponame" >/dev/null 2>&1; then
+if gh repo view "$OWNER/$reponame" >/dev/null 2>&1; then
   repo_exists=yes
   if git fetch -q origin main 2>/dev/null; then
-    git reset -q --mixed origin/main
+    if git rev-parse -q --verify HEAD >/dev/null 2>&1 \
+       && git merge-base --is-ancestor origin/main HEAD 2>/dev/null; then
+      :   # local work already includes everything on GitHub
+    else
+      git reset -q --mixed origin/main
+    fi
   fi
 fi
 
 # ── 5. Save your work and push ───────────────────────────────────────
 git add -A
 if git diff --cached --quiet 2>/dev/null && git rev-parse HEAD >/dev/null 2>&1; then
-  ok "No new changes since your last submission."
+  ok "No new changes since your last save."
 else
-  git commit -q -m "Submission: $reponame ($(date '+%Y-%m-%d %H:%M'))" || fail "Nothing to commit. Are your files in this folder? (run: ls)"
+  echo
+  read -rp "  In a few words, what did you get working since last time? (Enter to skip): " note
+  msg="Submission: $reponame ($(date '+%Y-%m-%d %H:%M'))"
+  [ -n "${note:-}" ] && msg="$msg - $note"
+  git commit -q -m "$msg" || fail "Nothing to commit. Are your files in this folder? (run: ls)"
   ok "Work saved as a commit."
 fi
 
-# Create the repo in the class org the first time, then push.
+# Create the repo the first time, then push.
 if [ "$repo_exists" = no ]; then
-  gh repo create "$ORG/$reponame" --private >/dev/null 2>&1 \
-    || fail "Could not create the repository in $ORG. Make sure your instructor has added you to the organization, then try again."
+  gh repo create "$OWNER/$reponame" --private >/dev/null 2>&1 \
+    || fail "Could not create the repository $OWNER/$reponame. Ask your instructor for help and include this screen."
 fi
 git push -q -u origin main 2>/dev/null || fail "Push failed. Ask your instructor for help and include this screen."
-ok "Your code is on GitHub (private repository: $ORG/$reponame)."
+ok "Your code is on GitHub (private repository: $OWNER/$reponame)."
+
+# Not in the class org yet: give the instructor access to the personal repo.
+# The access request also tells the instructor your GitHub username, so the
+# class invitation can be sent to it.
+if [ "$OWNER" = "$me" ]; then
+  gh api --method PUT "repos/$me/$reponame/collaborators/$INSTRUCTOR_GH" -f permission=push >/dev/null 2>&1 \
+    && ok "Your instructor ($INSTRUCTOR_GH) has been given access." \
+    || warn "Couldn't give your instructor access automatically. Email your instructor your GitHub username: $me"
+fi
+
+# ── 5.5 Keep autosave running for this folder ────────────────────────
+# Saves a snapshot of this folder every couple of minutes while you work.
+# The snapshots stay in your workspace until your next submit.
+autosave="$HOME/.csc124-autosave.sh"
+if tools_file autosave.sh > "$autosave.tmp" && [ -s "$autosave.tmp" ]; then
+  mv "$autosave.tmp" "$autosave"
+else
+  rm -f "$autosave.tmp"
+fi
+if [ -f "$autosave" ]; then
+  running_dir=$(cat "$HOME/.csc124-autosave-dir" 2>/dev/null || true)
+  running_pid=$(cat "$HOME/.csc124-autosave.pid" 2>/dev/null || true)
+  if [ "$running_dir" != "$(pwd)" ] || [ -z "$running_pid" ] || ! kill -0 "$running_pid" 2>/dev/null; then
+    setsid nohup bash "$autosave" "$(pwd)" >/tmp/csc124-autosave.log 2>&1 < /dev/null &
+  fi
+fi
 
 # ── 6. Your submission link ──────────────────────────────────────────
 say "DONE! Submit this link in Canvas:"
-printf '\n  \033[1;33mhttps://github.com/%s/%s\033[0m\n\n' "$ORG" "$reponame"
+printf '\n  \033[1;33mhttps://github.com/%s/%s\033[0m\n\n' "$OWNER" "$reponame"
+if [ "$OWNER" = "$me" ]; then
+  echo "  (This link will keep working after your work moves into the class.)"
+  echo
+fi
