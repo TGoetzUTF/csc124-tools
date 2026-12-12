@@ -45,14 +45,9 @@ The submitter uses the session whose dates include today. For a new term, add an
 - re-sends invitations that expired (GitHub expires them after 7 days);
 - lists who is still pending.
 
-## Instructor: starting autosave when a workspace starts
+## Instructor: autosave
 
-`submit` starts autosave after a student's first submission. To capture work from the very start, add this to each weekly template's `startup_script`, after the starter files are written (use that week's folder):
-
-```bash
-curl -fsSL https://raw.githubusercontent.com/TGoetzUTF/csc124-tools/main/autosave.sh -o "$HOME/.csc124-autosave.sh" \
-  && setsid nohup bash "$HOME/.csc124-autosave.sh" "$HOME/<week folder>" >/tmp/csc124-autosave.log 2>&1 < /dev/null &
-```
+The workspace templates (coder-deployment, `workspace-templates/_shared/main.tf`) start `autosave.sh` for `/home/coder` every time a workspace starts, so work is captured from the very start. `submit` also starts it if it isn't running.
 
 ## For instructors: course concepts check
 

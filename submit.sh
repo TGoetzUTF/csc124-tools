@@ -230,12 +230,15 @@ jobs:
         continue-on-error: true
         run: |
           set +e +o pipefail
-          # Lists code that uses things CSC 124 doesn't teach. Comments and the text
-          # inside strings are ignored, so "Please try again" won't be flagged.
+          # Lists code that uses things CSC 124 doesn't teach. Comments (// and /* */)
+          # and the text inside strings are ignored, so "Please try again" won't be flagged.
           found=0
           report=""
           while IFS= read -r f; do
-            clean=$(sed -e 's/"[^"]*"/""/g' -e 's#//.*$##' "$f")
+            # Blank out string text, // comments and /* */ comments (keeping line
+            # numbers), so prose such as Explain Your Code answers isn't flagged.
+            clean=$(sed -e 's/"[^"]*"/""/g' -e 's#//.*$##' "$f" \
+                    | perl -0777 -pe 's{/\*.*?\*/}{"\n" x ($& =~ tr/\n//)}gse')
             while IFS='|' read -r label regex; do
               [ -n "$label" ] || continue
               hits=$(printf '%s\n' "$clean" | grep -nE "$regex" | head -5)
