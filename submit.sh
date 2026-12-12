@@ -204,7 +204,9 @@ fi
 
 # ── 3.6 Add the auto-run GitHub Action ───────────────────────────────
 # Every push to GitHub will compile and run the student's code and show a
-# green check (ran) or red X (didn't compile / crashed) on the commit.
+# green check (ran) or red X (didn't compile / crashed) on the commit. It also
+# lists any code that uses things CSC 124 doesn't teach, for the instructor
+# to ask about.
 # Written fresh every submit so the latest version always ships.
 mkdir -p .github/workflows
 cat > .github/workflows/run-code.yml <<'RUNYML'
@@ -222,6 +224,52 @@ jobs:
     steps:
       - name: Get the code
         uses: actions/checkout@v4
+
+      - name: Check for concepts beyond CSC 124
+        shell: bash
+        continue-on-error: true
+        run: |
+          set +e +o pipefail
+          # Lists code that uses things CSC 124 doesn't teach. Comments and the text
+          # inside strings are ignored, so "Please try again" won't be flagged.
+          found=0
+          report=""
+          while IFS= read -r f; do
+            clean=$(sed -e 's/"[^"]*"/""/g' -e 's#//.*$##' "$f")
+            while IFS='|' read -r label regex; do
+              [ -n "$label" ] || continue
+              hits=$(printf '%s\n' "$clean" | grep -nE "$regex" | head -5)
+              if [ -n "$hits" ]; then
+                found=1
+                report="$report"$'\n'"**$label** in \`$f\`"$'\n''```'$'\n'"$hits"$'\n''```'
+              fi
+            done <<'PATTERNS'
+          try / catch / throw|\b(try|catch|throw|finally)\b
+          TryParse or Parse|TryParse|\b(int|double|decimal)\.Parse\b
+          out / ref parameters|\b(out|ref)[[:space:]]+[A-Za-z_]
+          Dictionary or other collections|\b(Dictionary|HashSet|Queue|Stack|SortedList|LinkedList)<
+          LINQ or other methods not taught|System\.Linq|\.(Where|Select|Any|All|First|FirstOrDefault|Last|OrderBy|OrderByDescending|Sum|Max|Min|Average|ToList|ToArray|Find|FindIndex|Exists|RemoveAll|Count|Distinct|GroupBy)\(
+          Lambda / arrow (=>)|=>
+          var|\bvar\b
+          Null operators (?. or ??)|\?\.|\?\?
+          String helpers not taught|string\.(Join|Format|IsNullOrEmpty|Concat)\b|StringBuilder
+          Switch expression|[A-Za-z_)][[:space:]]+switch[[:space:]]*(\{|$)
+          Advanced type features|\b(record|struct|interface|enum|abstract|virtual|override|sealed|delegate|event|async|await)\b
+          Other C# features not taught|\b(goto|yield|nameof|params|const|readonly|is not|unsafe)\b
+          Python syntax|^[[:space:]]*(def|elif|import)[[:space:]]|\bprint\(|\binput\(|\bTrue\b|\bFalse\b|\bNone\b
+          PATTERNS
+          done < <(find . -name '*.cs' -not -path '*/obj/*' -not -path '*/bin/*' | sort)
+
+          {
+            echo ""
+            echo "## Course Concepts Check"
+            if [ "$found" -eq 1 ]; then
+              echo "⚠️ This code uses things CSC 124 doesn't teach. Be ready to explain each one in your own words."
+              echo "$report"
+            else
+              echo "✅ Only course concepts found."
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"
 
       - name: Compile and run the program
         run: |

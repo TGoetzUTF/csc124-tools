@@ -53,3 +53,9 @@ The submitter uses the session whose dates include today. For a new term, add an
 curl -fsSL https://raw.githubusercontent.com/TGoetzUTF/csc124-tools/main/autosave.sh -o "$HOME/.csc124-autosave.sh" \
   && setsid nohup bash "$HOME/.csc124-autosave.sh" "$HOME/<week folder>" >/tmp/csc124-autosave.log 2>&1 < /dev/null &
 ```
+
+## For instructors: course concepts check
+
+Every push runs a "Check for concepts beyond CSC 124" step before compiling. It lists any line that uses something the course doesn't teach (try/catch, TryParse, out/ref, Dictionary, LINQ, lambdas, `var`, `??`/`?.`, switch expressions, records/interfaces/inheritance, Python syntax, and similar), ignoring comments and string text. Results appear in the run summary on the repository's Actions tab, and students see them too. The step never fails the run.
+
+A flag is a reason to ask the student to explain that line, not proof of AI use. To change what's flagged, edit the `PATTERNS` list in `submit.sh`.
