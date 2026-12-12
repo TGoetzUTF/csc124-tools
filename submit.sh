@@ -223,7 +223,7 @@ jobs:
     timeout-minutes: 10
     steps:
       - name: Get the code
-        uses: actions/checkout@v4
+        uses: actions/checkout@v5
 
       - name: Check for concepts beyond CSC 124
         shell: bash
