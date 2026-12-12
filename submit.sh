@@ -334,7 +334,7 @@ fi
 
 # Joined the class since an earlier submission went to your own account?
 # Move that repo into the class org. GitHub redirects the old link, so the
-# link already in Canvas keeps working.
+# link already in Courses keeps working.
 if [ "$OWNER" = "$ORG" ] \
    && ! gh repo view "$ORG/$reponame" >/dev/null 2>&1 \
    && gh repo view "$me/$reponame" >/dev/null 2>&1; then
@@ -426,7 +426,7 @@ if [ -f "$autosave" ]; then
 fi
 
 # ── 6. Your submission link ──────────────────────────────────────────
-say "DONE! Submit this link in Canvas:"
+say "DONE! Submit this link in Courses:"
 printf '\n  \033[1;33mhttps://github.com/%s/%s\033[0m\n\n' "$OWNER" "$reponame"
 if [ "$OWNER" = "$me" ]; then
   echo "  (This link will keep working after your work moves into the class.)"

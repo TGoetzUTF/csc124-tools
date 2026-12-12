@@ -1,6 +1,6 @@
 # CSC 124 Tools
 
-Helper scripts for CSC 124 (Principles of Computer Science) at Toccoa Falls College.
+Helper scripts for CSC 124 (Principles of Computer Science) at the University of Toccoa Falls.
 
 ## Submitting an assignment
 
@@ -10,7 +10,7 @@ In your class Coder workspace, open the Terminal in your assignment folder and t
 submit
 ```
 
-Answer the questions it asks (a one-time GitHub browser sign-in the first time, and a short note about what you got working). It checks that your code compiles, creates your private GitHub repository, uploads your code, and prints the link to submit in Canvas. Run it again any time you change your code — the link stays the same.
+Answer the questions it asks (a one-time GitHub browser sign-in the first time, and a short note about what you got working). It checks that your code compiles, creates your private GitHub repository, uploads your code, and prints the link to submit in Courses. Run it again any time you change your code — the link stays the same.
 
 **Can't find the class invitation email?** You don't need it. `submit` shows you a direct link (`https://github.com/orgs/<class>/invitation`) to accept it. If you haven't been invited yet, `submit` saves your work to your own GitHub account and gives your instructor access; once you've joined the class, the next `submit` moves it into the class automatically and your link keeps working.
 
