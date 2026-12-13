@@ -75,7 +75,14 @@ if ! gh auth status >/dev/null 2>&1; then
   say "You need to sign in to GitHub (one time only)."
   echo "  A one-time code will appear below. Open the link in a new browser"
   echo "  tab, sign in to GitHub, and type in the code."
-  gh auth login --web --git-protocol https || fail "GitHub sign-in did not finish. Run the submitter again."
+  # Newer gh versions print an expiring-token tip and try to copy the code to a
+  # clipboard the workspace doesn't have ("Failed to copy..."). Turn both off
+  # where this gh supports the flags, so older versions still work.
+  login_flags=(--web --git-protocol https)
+  login_help=$(gh auth login --help 2>&1 || true)
+  grep -q -- '--clipboard' <<<"$login_help" && login_flags+=(--clipboard=false)
+  grep -q -- '--expiring' <<<"$login_help" && login_flags+=(--expiring=false)
+  gh auth login "${login_flags[@]}" || fail "GitHub sign-in did not finish. Run the submitter again."
 fi
 gh auth setup-git >/dev/null 2>&1
 me=$(gh api user -q .login)
