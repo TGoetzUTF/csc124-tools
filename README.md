@@ -54,3 +54,22 @@ The workspace templates (coder-deployment, `workspace-templates/_shared/main.tf`
 Every push runs a "Check for concepts beyond CSC 124" step before compiling. It lists any line that uses something the course doesn't teach (try/catch, TryParse, out/ref, Dictionary, LINQ, lambdas, `var`, `??`/`?.`, switch expressions, records/interfaces/inheritance, Python syntax, and similar), ignoring comments and string text. Results appear in the run summary on the repository's Actions tab, and students see them too. The step never fails the run.
 
 A flag is a reason to ask the student to explain that line, not proof of AI use. To change what's flagged, edit the `PATTERNS` list in `submit.sh`.
+
+## For instructors: grading check (`grading/Get-Submissions.ps1`)
+
+Downloads every student's repository for one assignment and writes a summary you can scan before grading. Run it in PowerShell from this folder, signed in to gh as TGoetzUTF:
+
+```powershell
+.\grading\Get-Submissions.ps1 -Assignment week6 -Org CSC124-OL1A-SP27
+```
+
+It finds repositories in the class org and ones still in a student's own account (submitted before they joined), clones or updates them under `~\csc124-grading\<assignment>\repos\`, and writes `summary.csv` with, for each student:
+
+- number of submissions and autosaves, and the first and last commit times
+- the biggest single jump in lines (and when), which is how a paste shows up
+- whether the `Spec:` line is this term's code, whether a `namespace` was added, and any hit on the assignment's hidden canary word
+- the notes the student typed at each submit
+
+Add `-JPlagJar C:\path\to\jplag.jar` to also run [JPlag](https://github.com/jplag/JPlag/releases) (needs Java 25 for current JPlag). The starter file is used as base code, so starter lines don't count as matches. Open the report at https://jplag.github.io/JPlag/; it's read in your browser and not uploaded. `-SkipDownload` reruns the checks without fetching again; `-Term` changes the expected spec code (default `SP27`).
+
+Assignment names: `week1-setup`, `week1` … `week6`, `final-project`. The canary words come from the AI integrity guide (csc124-course, `instructor/`).
